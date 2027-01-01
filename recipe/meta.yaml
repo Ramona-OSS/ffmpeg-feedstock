@@ -32,7 +32,6 @@ source:
     # needed for qtwebengine
     - patches/0005-Chromium-patches-for-qtwebengine.patch
 
-    - patches/0007-dnn_backend_openvino-use-int64_t-for-ov_shape_t-dims.patch
     # https://github.com/FFmpeg/FFmpeg/commit/d6350137979f6b2ed93e3392f985c99320bde024
     - patches/0008-avutil-hwcontext_vulkan-fix-build-with-Vulkan-Headers.patch
     # https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/27369
@@ -103,10 +102,6 @@ requirements:
     - lame
     - snappy
     - libass             # [not win]
-    # OpenVINO discontinued macOS x86 support as of the 2026.1 release, so
-    # libopenvino is no longer available for osx-64.
-    # https://github.com/openvinotoolkit/openvino/releases/tag/2026.1.0
-    - libopenvino-dev    # [not win and not ppc64le and not (osx and x86_64)]
     - dav1d-devel
     - liblzma-devel
     - sdl2

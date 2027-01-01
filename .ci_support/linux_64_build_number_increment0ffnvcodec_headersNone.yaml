@@ -48,8 +48,6 @@ libjxl:
 - '0.13'
 liblzma_devel:
 - '5'
-libopenvino_dev:
-- 2026.5.0
 libplacebo:
 - '7.387'
 librsvg:
