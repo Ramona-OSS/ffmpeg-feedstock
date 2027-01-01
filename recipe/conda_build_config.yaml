@@ -1,6 +1,10 @@
+channel_targets:
+  - ramonaoptics main
+channel_sources:
+  - ramonaoptics,conda-forge
+
 license_family:
   - lgpl
-  - gpl
 
 # See this issue for mapping between CTK version and video codec SDK version
 # https://github.com/conda-forge/ffmpeg-feedstock/issues/288

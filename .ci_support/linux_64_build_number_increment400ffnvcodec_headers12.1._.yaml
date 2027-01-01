@@ -5,7 +5,7 @@ alsa_lib:
 aom:
 - '3.15'
 build_number_increment:
-- '800'
+- '400'
 bzip2:
 - '1'
 c_compiler:
@@ -17,11 +17,11 @@ c_stdlib:
 c_stdlib_version:
 - '2.17'
 channel_sources:
-- conda-forge
+- ramonaoptics,conda-forge
 channel_targets:
-- conda-forge main
+- ramonaoptics main
 cuda_version_for_ffnvcodec:
-- '12.8'
+- '12.2'
 cxx_compiler:
 - gxx
 cxx_compiler_version:
@@ -33,7 +33,7 @@ expat:
 ffmpeg:
 - '9'
 ffnvcodec_headers:
-- 13.0.*
+- 12.1.*
 fontconfig:
 - '2'
 freetype:
@@ -65,7 +65,7 @@ libxcb:
 libxml2_devel:
 - '2.15'
 license_family:
-- gpl
+- lgpl
 openh264:
 - 2.7.0
 openssl:

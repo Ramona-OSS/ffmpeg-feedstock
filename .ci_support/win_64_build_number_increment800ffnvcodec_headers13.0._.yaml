@@ -1,77 +1,55 @@
-DOCKER_PLATFORM:
-- linux/amd64
-alsa_lib:
-- '1.2'
 aom:
 - '3.15'
 build_number_increment:
-- '0'
+- '800'
 bzip2:
 - '1'
 c_compiler:
-- gcc
+- vs
 c_compiler_version:
-- '15'
+- '2022'
 c_stdlib:
-- sysroot
-c_stdlib_version:
-- '2.17'
+- vs
 channel_sources:
-- conda-forge
+- ramonaoptics,conda-forge
 channel_targets:
-- conda-forge main
+- ramonaoptics main
 cuda_version_for_ffnvcodec:
-- None
+- '12.8'
 cxx_compiler:
-- gxx
+- vs
 cxx_compiler_version:
-- '15'
-docker_image:
-- quay.io/condaforge/linux-anvil-x86_64:alma10
+- '2022'
 expat:
 - '2'
 ffmpeg:
 - '9'
 ffnvcodec_headers:
-- None
+- 13.0.*
 fontconfig:
 - '2'
 freetype:
 - '2'
 glib:
 - '2'
-gmp:
-- '6'
 libiconv:
 - '1'
 libjxl:
 - '0.13'
 liblzma_devel:
 - '5'
-libopenvino_dev:
-- 2026.5.0
-libplacebo:
-- '7.387'
 librsvg:
 - '2'
-libvpl:
-- '2.18'
-libvpx:
-- '1.17'
 libwebp:
-- '1'
-libxcb:
 - '1'
 libxml2_devel:
 - '2.15'
 license_family:
-- gpl
+- lgpl
 openh264:
 - 2.7.0
 openssl:
 - '3.5'
-pulseaudio_client:
-- '17.0'
 sdl2:
 - '2'
 shaderc:
@@ -81,14 +59,12 @@ snappy:
 svt_av1:
 - 4.3.0
 target_platform:
-- linux-64
+- win-64
 x264:
 - 1!164.*
 x265:
 - '3.5'
 zip_keys:
-- - c_compiler_version
-  - cxx_compiler_version
 - - ffnvcodec_headers
   - cuda_version_for_ffnvcodec
   - build_number_increment

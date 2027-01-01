@@ -1,0 +1,160 @@
+avcodec/nvenc: destroy the first session last
+
+Destroying the first NVENC session of a process while other sessions are open
+is a use after free in the NVIDIA driver, and can crash the process. Keep that
+session until the others are closed, then destroy it.
+
+diff --git a/libavcodec/nvenc.c b/libavcodec/nvenc.c
+index 6e73314..e0f21de 100644
+--- a/libavcodec/nvenc.c
++++ b/libavcodec/nvenc.c
+@@ -33,6 +33,7 @@
+ #include "libavutil/cuda_check.h"
+ #include "libavutil/imgutils.h"
+ #include "libavutil/mem.h"
++#include "libavutil/thread.h"
+ #include "libavutil/pixdesc.h"
+ #include "libavutil/timecode_internal.h"
+ #include "libavutil/mathematics.h"
+@@ -300,6 +301,24 @@ static void nvenc_print_driver_requirement(AVCodecContext *avctx, int level)
+ #define to_nv_color_trc(n)      (uint32_t)(n)
+ #endif
+ 
++/*
++ * The driver starts one thread per process, with the first session that is
++ * initialized, and stops it with the last one that is destroyed. The thread
++ * keeps using the first session, so destroying that session while others are
++ * left is a use after free in the driver (seen with 595.112.13 and 620.73.04).
++ * Hold on to it instead, and destroy it after the others.
++ */
++static AVMutex session_lock = AV_MUTEX_INITIALIZER;
++static int nb_sessions;
++static void *first_session;
++static struct {
++    void *nvencoder;
++    CUcontext cu_context;
++    CUcontext cu_context_internal;
++    AVBufferRef *device_ref;
++    NvencDynLoadFunctions dl_fn;
++} held_session;
++
+ static av_cold int nvenc_load_libraries(AVCodecContext *avctx)
+ {
+     NvencContext *ctx            = avctx->priv_data;
+@@ -367,6 +386,80 @@ static int nvenc_pop_context(AVCodecContext *avctx)
+     return CHECK_CU(dl_fn->cuda_dl->cuCtxPopCurrent(&dummy));
+ }
+ 
++static av_cold NVENCSTATUS nvenc_initialize_session(NvencContext *ctx)
++{
++    NVENCSTATUS ret;
++
++    ff_mutex_lock(&session_lock);
++    ret = ctx->nvenc_dload_funcs.nvenc_funcs.nvEncInitializeEncoder(ctx->nvencoder,
++                                                                   &ctx->init_encode_params);
++    if (ret == NV_ENC_SUCCESS) {
++        if (!nb_sessions++)
++            first_session = ctx->nvencoder;
++        ctx->session_initialized = 1;
++    }
++    ff_mutex_unlock(&session_lock);
++
++    return ret;
++}
++
++static av_cold void nvenc_destroy_held_session(void)
++{
++    CudaFunctions *cu = held_session.dl_fn.cuda_dl;
++    CUcontext dummy;
++
++    cu->cuCtxPushCurrent(held_session.cu_context);
++    held_session.dl_fn.nvenc_funcs.nvEncDestroyEncoder(held_session.nvencoder);
++    cu->cuCtxPopCurrent(&dummy);
++    if (held_session.cu_context_internal)
++        cu->cuCtxDestroy(held_session.cu_context_internal);
++    av_buffer_unref(&held_session.device_ref);
++    nvenc_free_functions(&held_session.dl_fn.nvenc_dl);
++    cuda_free_functions(&held_session.dl_fn.cuda_dl);
++    memset(&held_session, 0, sizeof(held_session));
++}
++
++/* Called with the CUDA context of the session pushed. */
++static av_cold int nvenc_destroy_session(AVCodecContext *avctx)
++{
++    NvencContext *ctx            = avctx->priv_data;
++    NvencDynLoadFunctions *dl_fn = &ctx->nvenc_dload_funcs;
++    int hold, res;
++
++    ff_mutex_lock(&session_lock);
++    if (ctx->session_initialized)
++        nb_sessions--;
++    hold = nb_sessions && ctx->nvencoder == first_session && !ctx->d3d11_device;
++    if (!hold)
++        dl_fn->nvenc_funcs.nvEncDestroyEncoder(ctx->nvencoder);
++
++    res = nvenc_pop_context(avctx);
++
++    if (hold) {
++        held_session.nvencoder           = ctx->nvencoder;
++        held_session.cu_context          = ctx->cu_context;
++        held_session.cu_context_internal = ctx->cu_context_internal;
++        held_session.dl_fn               = *dl_fn;
++        if (avctx->hw_frames_ctx)
++            held_session.device_ref = av_buffer_ref(((AVHWFramesContext*)avctx->hw_frames_ctx->data)->device_ref);
++        else if (avctx->hw_device_ctx)
++            held_session.device_ref = av_buffer_ref(avctx->hw_device_ctx);
++        ctx->cu_context_internal = NULL;
++        dl_fn->nvenc_dl          = NULL;
++        dl_fn->cuda_dl           = NULL;
++    } else if (!nb_sessions) {
++        first_session = NULL;
++        if (held_session.nvencoder)
++            nvenc_destroy_held_session();
++    }
++    ff_mutex_unlock(&session_lock);
++
++    ctx->nvencoder           = NULL;
++    ctx->session_initialized = 0;
++
++    return res;
++}
++
+ static av_cold int nvenc_open_session(AVCodecContext *avctx)
+ {
+     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params = { 0 };
+@@ -1817,7 +1910,7 @@ static av_cold int nvenc_setup_encoder(AVCodecContext *avctx)
+     if (res < 0)
+         return res;
+ 
+-    nv_status = p_nvenc->nvEncInitializeEncoder(ctx->nvencoder, &ctx->init_encode_params);
++    nv_status = nvenc_initialize_session(ctx);
+     if (nv_status != NV_ENC_SUCCESS) {
+         nvenc_pop_context(avctx);
+         return nvenc_print_error(avctx, nv_status, "InitializeEncoder failed");
+@@ -2089,13 +2182,10 @@ av_cold int ff_nvenc_encode_close(AVCodecContext *avctx)
+     av_freep(&ctx->sei_data);
+ 
+     if (ctx->nvencoder) {
+-        p_nvenc->nvEncDestroyEncoder(ctx->nvencoder);
+-
+-        res = nvenc_pop_context(avctx);
++        res = nvenc_destroy_session(avctx);
+         if (res < 0)
+             return res;
+     }
+-    ctx->nvencoder = NULL;
+ 
+     if (ctx->cu_context_internal)
+         CHECK_CU(dl_fn->cuda_dl->cuCtxDestroy(ctx->cu_context_internal));
+diff --git a/libavcodec/nvenc.h b/libavcodec/nvenc.h
+index acde2a4..3458064 100644
+--- a/libavcodec/nvenc.h
++++ b/libavcodec/nvenc.h
+@@ -215,6 +215,7 @@ typedef struct NvencContext
+     int support_dyn_bitrate;
+ 
+     void *nvencoder;
++    int session_initialized;
+ 
+     uint32_t frame_idx_counter;
+     uint32_t next_view_id;

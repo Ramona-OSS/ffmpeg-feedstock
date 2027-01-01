@@ -35,8 +35,11 @@ source:
     - patches/0007-dnn_backend_openvino-use-int64_t-for-ov_shape_t-dims.patch
     # https://github.com/FFmpeg/FFmpeg/commit/d6350137979f6b2ed93e3392f985c99320bde024
     - patches/0008-avutil-hwcontext_vulkan-fix-build-with-Vulkan-Headers.patch
+    # https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/27369
+    - patches/0009-avcodec-videotoolboxenc-return-each-packet-on-its-own-call.patch
+    - patches/0010-avcodec-nvenc-destroy-the-first-session-last.patch
 
-{% set build = 4 %}
+{% set build = 5 %}
 {% set build = build | int + build_number_increment | int %}
 {% if license_family == 'gpl' %}
     {% set build = build + 100 %}
@@ -44,6 +47,7 @@ source:
 
 build:
   number: {{ build }}
+  skip: true  # [not (linux64 or win64 or (osx and arm64))]
   string: {{ license_family }}_h{{ PKG_HASH }}_{{ PKG_BUILDNUM }}
   run_exports:
   # seems to be major version compatibility

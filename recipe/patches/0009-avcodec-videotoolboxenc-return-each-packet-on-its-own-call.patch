@@ -1,0 +1,55 @@
+avcodec/videotoolboxenc: return each packet on its own call in low_delay
+
+VideoToolbox emits packets asynchronously, so with AV_CODEC_FLAG_LOW_DELAY
+every packet could be returned one or two calls late. Wait for the packet of
+each submitted frame. Backported to 9.1 with context changes only.
+
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/27369
+
+diff --git a/libavcodec/videotoolboxenc.c b/libavcodec/videotoolboxenc.c
+index 36a08d0..08d74cd 100644
+--- a/libavcodec/videotoolboxenc.c
++++ b/libavcodec/videotoolboxenc.c
+@@ -301,6 +301,8 @@ typedef struct VTEncContext {
+ 
+     bool flushing;
+     int has_b_frames;
++    /* EnableLowLatencyRateControl was requested. */
++    int low_latency;
+     bool warned_color_range;
+ 
+     /* can't be bool type since AVOption will access it as int */
+@@ -1783,8 +1785,9 @@ static int vtenc_configure_encoder(AVCodecContext *avctx)
+ #endif
+ 
+     // low-latency mode: eliminate frame reordering, follow a one-in-one-out encoding mode
+-    if ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) &&
+-        ((avctx->codec_id == AV_CODEC_ID_H264) || (TARGET_CPU_ARM64 && avctx->codec_id == AV_CODEC_ID_HEVC))) {
++    vtctx->low_latency = (avctx->flags & AV_CODEC_FLAG_LOW_DELAY) &&
++        ((avctx->codec_id == AV_CODEC_ID_H264) || (TARGET_CPU_ARM64 && avctx->codec_id == AV_CODEC_ID_HEVC));
++    if (vtctx->low_latency) {
+         if (!avctx->bit_rate) {
+             av_log(avctx, AV_LOG_ERROR, "Doesn't support automatic bitrate in low_delay mode, "
+                                         "please specify bitrate explicitly\n");
+@@ -2638,6 +2641,21 @@ static av_cold int vtenc_frame(
+         }
+ 
+         vtctx->frame_ct_in++;
++
++        /* Low-latency mode is one-in-one-out, but VideoToolbox still emits
++         * the packet asynchronously. Wait for it here, or it is only
++         * returned by the next call, one frame late. This also covers
++         * frames that complete without a packet (dropped).
++         */
++        if (vtctx->low_latency && !vtctx->has_b_frames) {
++            status = VTCompressionSessionCompleteFrames(vtctx->session,
++                                                        kCMTimeIndefinite);
++            if (status) {
++                av_log(avctx, AV_LOG_ERROR, "Error completing frame: %d\n", status);
++                status = AVERROR_EXTERNAL;
++                goto end_nopkt;
++            }
++        }
+     } else if(!vtctx->flushing) {
+         vtctx->flushing = true;
+ 
